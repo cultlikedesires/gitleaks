@@ -52,7 +52,8 @@ func TestFileFragments(t *testing.T) {
 	require.Len(t, fragments, 1)
 	assert.Equal(t, content, fragments[0].Raw)
 	assert.Equal(t, []byte(content), fragments[0].Bytes)
-	assert.Equal(t, path, fragments[0].FilePath)
+	// The fragment path is always normalized to `/`.
+	assert.Equal(t, filepath.ToSlash(path), fragments[0].FilePath)
 	assert.Equal(t, 1, fragments[0].StartLine)
 	assert.Empty(t, fragments[0].SymlinkFile)
 }

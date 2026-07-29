@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"sync"
 	"testing"
@@ -103,6 +104,10 @@ func TestFilesScanTargets(t *testing.T) {
 }
 
 func TestFilesScanTargets_Symlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks behave differently on windows")
+	}
+
 	dir := filesFixture(t)
 	require.NoError(t, os.Symlink(filepath.Join(dir, "main.go"), filepath.Join(dir, "link.go")))
 	require.NoError(t, os.Symlink(filepath.Join(dir, "vendor"), filepath.Join(dir, "link-dir")))
