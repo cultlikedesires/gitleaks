@@ -20,6 +20,71 @@ var linkCleaner = strings.NewReplacer(
 	"%", "%25",
 )
 
+// addCommitInfo copies commit metadata onto a finding and generates its link.
+func addCommitInfo(finding *report.Finding, info *sources.CommitInfo) {
+	if info == nil {
+		return
+	}
+	finding.Author = info.AuthorName
+	finding.Date = info.Date
+	finding.Email = info.AuthorEmail
+	finding.Link = createScmLink(info.Remote, *finding)
+	finding.Message = info.Message
+}
+
+// scmLinkFormat describes how a platform builds links to a file in a commit.
+type scmLinkFormat struct {
+	// fileFormat is a format string accepting the remote url, commit, and file path.
+	fileFormat string
+	// plainTextQuery is appended for files that platforms render by default
+	// (e.g. Markdown), to force the source view. Empty means unsupported.
+	plainTextQuery string
+	// startLineFormat and endLineFormat are format strings accepting a line number.
+	startLineFormat string
+	endLineFormat   string
+	// suffix is appended to every link with line information.
+	suffix string
+}
+
+// renderedExtensions are file extensions that platforms render as rich text
+// rather than source.
+var renderedExtensions = map[string]struct{}{
+	".ipynb": {},
+	".md":    {},
+}
+
+var scmLinkFormats = map[scm.Platform]scmLinkFormat{
+	scm.GitHubPlatform: {
+		fileFormat:      "%s/blob/%s/%s",
+		plainTextQuery:  "?plain=1",
+		startLineFormat: "#L%d",
+		endLineFormat:   "-L%d",
+	},
+	scm.GitLabPlatform: {
+		fileFormat:      "%s/blob/%s/%s",
+		startLineFormat: "#L%d",
+		endLineFormat:   "-%d",
+	},
+	scm.AzureDevOpsPlatform: {
+		fileFormat:      "%s/commit/%s?path=/%s",
+		startLineFormat: "&line=%d",
+		endLineFormat:   "&lineEnd=%d",
+		// This is a bit dirty, but Azure DevOps does not highlight the line when the lineStartColumn and lineEndColumn are not provided
+		suffix: "&lineStartColumn=1&lineEndColumn=10000000&type=2&lineStyle=plain&_a=files",
+	},
+	scm.GiteaPlatform: {
+		fileFormat:      "%s/src/commit/%s/%s",
+		plainTextQuery:  "?display=source",
+		startLineFormat: "#L%d",
+		endLineFormat:   "-L%d",
+	},
+	scm.BitbucketPlatform: {
+		fileFormat:      "%s/src/%s/%s",
+		startLineFormat: "#lines-%d",
+		endLineFormat:   ":%d",
+	},
+}
+
 func createScmLink(remote *sources.RemoteInfo, finding report.Finding) string {
 	if remote.Platform == scm.UnknownPlatform ||
 		remote.Platform == scm.NoPlatform ||
@@ -27,86 +92,33 @@ func createScmLink(remote *sources.RemoteInfo, finding report.Finding) string {
 		return ""
 	}
 
+	format, ok := scmLinkFormats[remote.Platform]
+	if !ok {
+		// This should never happen.
+		return ""
+	}
+
 	// Clean the path.
 	filePath, _, hasInnerPath := strings.Cut(finding.File, sources.InnerPathSeparator)
 	filePath = linkCleaner.Replace(filePath)
 
-	switch remote.Platform {
-	case scm.GitHubPlatform:
-		link := fmt.Sprintf("%s/blob/%s/%s", remote.Url, finding.Commit, filePath)
-		if hasInnerPath {
-			return link
-		}
-		ext := strings.ToLower(filepath.Ext(filePath))
-		if ext == ".ipynb" || ext == ".md" {
-			link += "?plain=1"
-		}
-		if finding.StartLine != 0 {
-			link += fmt.Sprintf("#L%d", finding.StartLine)
-		}
-		if finding.EndLine != finding.StartLine {
-			link += fmt.Sprintf("-L%d", finding.EndLine)
-		}
+	link := fmt.Sprintf(format.fileFormat, remote.Url, finding.Commit, filePath)
+	if hasInnerPath {
 		return link
-	case scm.GitLabPlatform:
-		link := fmt.Sprintf("%s/blob/%s/%s", remote.Url, finding.Commit, filePath)
-		if hasInnerPath {
-			return link
-		}
-		if finding.StartLine != 0 {
-			link += fmt.Sprintf("#L%d", finding.StartLine)
-		}
-		if finding.EndLine != finding.StartLine {
-			link += fmt.Sprintf("-%d", finding.EndLine)
-		}
-		return link
-	case scm.AzureDevOpsPlatform:
-		link := fmt.Sprintf("%s/commit/%s?path=/%s", remote.Url, finding.Commit, filePath)
-		// Add line information if applicable
-		if hasInnerPath {
-			return link
-		}
-		if finding.StartLine != 0 {
-			link += fmt.Sprintf("&line=%d", finding.StartLine)
-		}
-		if finding.EndLine != finding.StartLine {
-			link += fmt.Sprintf("&lineEnd=%d", finding.EndLine)
-		}
-		// This is a bit dirty, but Azure DevOps does not highlight the line when the lineStartColumn and lineEndColumn are not provided
-		link += "&lineStartColumn=1&lineEndColumn=10000000&type=2&lineStyle=plain&_a=files"
-		return link
-	case scm.GiteaPlatform:
-		link := fmt.Sprintf("%s/src/commit/%s/%s", remote.Url, finding.Commit, filePath)
-		if hasInnerPath {
-			return link
-		}
-		ext := strings.ToLower(filepath.Ext(filePath))
-		if ext == ".ipynb" || ext == ".md" {
-			link += "?display=source"
-		}
-		if finding.StartLine != 0 {
-			link += fmt.Sprintf("#L%d", finding.StartLine)
-		}
-		if finding.EndLine != finding.StartLine {
-			link += fmt.Sprintf("-L%d", finding.EndLine)
-		}
-		return link
-	case scm.BitbucketPlatform:
-		link := fmt.Sprintf("%s/src/%s/%s", remote.Url, finding.Commit, filePath)
-		if hasInnerPath {
-			return link
-		}
-		if finding.StartLine != 0 {
-			link += fmt.Sprintf("#lines-%d", finding.StartLine)
-		}
-		if finding.EndLine != finding.StartLine {
-			link += fmt.Sprintf(":%d", finding.EndLine)
-		}
-		return link
-	default:
-		// This should never happen.
-		return ""
 	}
+
+	if format.plainTextQuery != "" {
+		if _, ok := renderedExtensions[strings.ToLower(filepath.Ext(filePath))]; ok {
+			link += format.plainTextQuery
+		}
+	}
+	if finding.StartLine != 0 {
+		link += fmt.Sprintf(format.startLineFormat, finding.StartLine)
+	}
+	if finding.EndLine != finding.StartLine {
+		link += fmt.Sprintf(format.endLineFormat, finding.EndLine)
+	}
+	return link + format.suffix
 }
 
 // shannonEntropy calculates the entropy of data using the formula defined here:

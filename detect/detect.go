@@ -403,13 +403,7 @@ func (d *Detector) detectRule(fragment Fragment, currentRaw string, r config.Rul
 					Match:       "file detected: " + fragment.FilePath,
 					Tags:        r.Tags,
 				}
-				if fragment.CommitInfo != nil {
-					finding.Author = fragment.CommitInfo.AuthorName
-					finding.Date = fragment.CommitInfo.Date
-					finding.Email = fragment.CommitInfo.AuthorEmail
-					finding.Link = createScmLink(fragment.CommitInfo.Remote, finding)
-					finding.Message = fragment.CommitInfo.Message
-				}
+				addCommitInfo(&finding, fragment.CommitInfo)
 				return append(findings, finding)
 			}
 		} else {
@@ -500,13 +494,7 @@ func (d *Detector) detectRule(fragment Fragment, currentRaw string, r config.Rul
 			SymlinkFile: fragment.SymlinkFile,
 			Tags:        append(r.Tags, metaTags...),
 		}
-		if fragment.CommitInfo != nil {
-			finding.Author = fragment.CommitInfo.AuthorName
-			finding.Date = fragment.CommitInfo.Date
-			finding.Email = fragment.CommitInfo.AuthorEmail
-			finding.Link = createScmLink(fragment.CommitInfo.Remote, finding)
-			finding.Message = fragment.CommitInfo.Message
-		}
+		addCommitInfo(&finding, fragment.CommitInfo)
 		if !d.IgnoreGitleaksAllow && strings.Contains(finding.Line, gitleaksAllowSignature) {
 			logger.Trace().
 				Str("finding", finding.Secret).

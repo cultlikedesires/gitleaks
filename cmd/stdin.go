@@ -1,13 +1,9 @@
 package cmd
 
 import (
-	"os"
 	"time"
 
 	"github.com/spf13/cobra"
-
-	"github.com/zricethezav/gitleaks/v8/logging"
-	"github.com/zricethezav/gitleaks/v8/sources"
 )
 
 func init() {
@@ -36,19 +32,7 @@ func runStdIn(cmd *cobra.Command, _ []string) {
 	// parse flag(s)
 	exitCode := mustGetIntFlag(cmd, "exit-code")
 
-	findings, err := detector.DetectSource(
-		cmd.Context(),
-		&sources.File{
-			Content:         os.Stdin,
-			MaxArchiveDepth: detector.MaxArchiveDepth,
-		},
-	)
+	findings := scanStdin(cmd, detector)
 
-	if err != nil {
-		// log fatal to exit, no need to continue since a report will not be
-		// generated when scanning from a pipe...for now
-		logging.Fatal().Err(err).Msg("failed scan input from stdin")
-	}
-
-	findingSummaryAndExit(detector, findings, exitCode, start, err)
+	findingSummaryAndExit(detector, findings, exitCode, start, nil)
 }
