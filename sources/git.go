@@ -264,6 +264,11 @@ func listenForStdErr(stderr io.ReadCloser, errCh chan<- error) {
 		}
 	}
 
+	if err := scanner.Err(); err != nil {
+		errCh <- fmt.Errorf("could not read git stderr: %w", err)
+		return
+	}
+
 	if errEncountered {
 		errCh <- errors.New("stderr is not empty")
 		return

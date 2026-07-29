@@ -75,7 +75,7 @@ func (d *Detector) DetectFiles(scanTargets <-chan sources.ScanTarget) ([]report.
 			ctx := context.Background()
 			return file.Fragments(ctx, func(fragment sources.Fragment, err error) error {
 				if err != nil {
-					logging.Error().Err(err)
+					logger.Error().Err(err).Msg("skipping fragment: could not read file")
 					return nil
 				}
 

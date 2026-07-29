@@ -287,8 +287,6 @@ func main() {
 	if err != nil {
 		logging.Fatal().Err(err).Msg("Failed to create rules.toml")
 	}
-	defer f.Close()
-
 	cfg := base.CreateGlobalConfig()
 	cfg.Rules = ruleLookUp
 	for _, allowlist := range cfg.Allowlists {
@@ -296,6 +294,10 @@ func main() {
 		slices.Sort(allowlist.StopWords)
 	}
 	if err = tmpl.Execute(f, cfg); err != nil {
+		_ = f.Close()
 		logging.Fatal().Err(err).Msg("could not execute template")
+	}
+	if err = f.Close(); err != nil {
+		logging.Fatal().Err(err).Msg("could not write rules.toml")
 	}
 }

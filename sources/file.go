@@ -93,7 +93,7 @@ func (s *File) extractorFragments(ctx context.Context, extractor archives.Extrac
 		case archives.SevenZip, archives.Zip:
 			tmpfile, err := os.CreateTemp("", "gitleaks-archive-")
 			if err != nil {
-				logging.Error().Str("path", s.FullPath()).Msg("could not create tmp file")
+				logging.Error().Err(err).Str("path", s.FullPath()).Msg("could not create tmp file")
 				return nil
 			}
 			defer func() {
@@ -103,7 +103,7 @@ func (s *File) extractorFragments(ctx context.Context, extractor archives.Extrac
 
 			_, err = io.Copy(tmpfile, reader)
 			if err != nil {
-				logging.Error().Str("path", s.FullPath()).Msg("could not copy archive file")
+				logging.Error().Err(err).Str("path", s.FullPath()).Msg("could not copy archive file")
 				return nil
 			}
 
@@ -121,7 +121,11 @@ func (s *File) extractorFragments(ctx context.Context, extractor archives.Extrac
 			logging.Error().Err(err).Str("path", s.FullPath()).Msg("could not open archive inner file")
 			return nil
 		}
-		defer innerReader.Close()
+		defer func() {
+			if err := innerReader.Close(); err != nil {
+				logging.Debug().Err(err).Str("path", s.FullPath()).Msg("could not close archive inner file")
+			}
+		}()
 		path := filepath.Clean(d.NameInArchive)
 
 		if s.Config != nil && shouldSkipPath(s.Config, path) {
@@ -150,7 +154,7 @@ func (s *File) extractorFragments(ctx context.Context, extractor archives.Extrac
 func (s *File) decompressorFragments(ctx context.Context, decompressor archives.Decompressor, reader io.Reader, yield FragmentsFunc) error {
 	innerReader, err := decompressor.OpenReader(reader)
 	if err != nil {
-		logging.Error().Str("path", s.FullPath()).Msg("could read compressed file")
+		logging.Error().Err(err).Str("path", s.FullPath()).Msg("could not read compressed file")
 		return nil
 	}
 
@@ -159,7 +163,9 @@ func (s *File) decompressorFragments(ctx context.Context, decompressor archives.
 		return err
 	}
 
-	_ = innerReader.Close()
+	if err := innerReader.Close(); err != nil {
+		logging.Debug().Err(err).Str("path", s.FullPath()).Msg("could not close compressed file")
+	}
 	return nil
 }
 
