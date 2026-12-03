@@ -252,18 +252,11 @@ func Detector(cmd *cobra.Command, cfg config.Config, source string) *detect.Dete
 	// Setup common detector
 	detector := detect.NewDetectorContext(cmd.Context(), cfg)
 
-	if detector.MaxDecodeDepth, err = cmd.Flags().GetInt("max-decode-depth"); err != nil {
-		logging.Fatal().Err(err).Send()
-	}
-
-	if detector.MaxArchiveDepth, err = cmd.Flags().GetInt("max-archive-depth"); err != nil {
-		logging.Fatal().Err(err).Send()
-	}
+	detector.MaxDecodeDepth = mustGetIntFlag(cmd, "max-decode-depth")
+	detector.MaxArchiveDepth = mustGetIntFlag(cmd, "max-archive-depth")
 
 	// set color flag at first
-	if detector.NoColor, err = cmd.Flags().GetBool("no-color"); err != nil {
-		logging.Fatal().Err(err).Send()
-	}
+	detector.NoColor = mustGetBoolFlag(cmd, "no-color")
 	// also init logger again without color
 	if detector.NoColor {
 		logging.Logger = log.Output(zerolog.ConsoleWriter{
@@ -271,10 +264,7 @@ func Detector(cmd *cobra.Command, cfg config.Config, source string) *detect.Dete
 			NoColor: detector.NoColor,
 		}).Level(logLevel)
 	}
-	detector.Config.Path, err = cmd.Flags().GetString("config")
-	if err != nil {
-		logging.Fatal().Err(err).Send()
-	}
+	detector.Config.Path = mustGetStringFlag(cmd, "config")
 
 	// if config path is not set, then use the {source}/.gitleaks.toml path.
 	// note that there may not be a `{source}/.gitleaks.toml` file, this is ok.
@@ -282,25 +272,14 @@ func Detector(cmd *cobra.Command, cfg config.Config, source string) *detect.Dete
 		detector.Config.Path = filepath.Join(source, ".gitleaks.toml")
 	}
 	// set verbose flag
-	if detector.Verbose, err = cmd.Flags().GetBool("verbose"); err != nil {
-		logging.Fatal().Err(err).Send()
-	}
+	detector.Verbose = mustGetBoolFlag(cmd, "verbose")
 	// set redact flag
-	if detector.Redact, err = cmd.Flags().GetUint("redact"); err != nil {
-		logging.Fatal().Err(err).Send()
-	}
-	if detector.MaxTargetMegaBytes, err = cmd.Flags().GetInt("max-target-megabytes"); err != nil {
-		logging.Fatal().Err(err).Send()
-	}
+	detector.Redact = mustGetUintFlag(cmd, "redact")
+	detector.MaxTargetMegaBytes = mustGetIntFlag(cmd, "max-target-megabytes")
 	// set ignore gitleaks:allow flag
-	if detector.IgnoreGitleaksAllow, err = cmd.Flags().GetBool("ignore-gitleaks-allow"); err != nil {
-		logging.Fatal().Err(err).Send()
-	}
+	detector.IgnoreGitleaksAllow = mustGetBoolFlag(cmd, "ignore-gitleaks-allow")
 
-	gitleaksIgnorePath, err := cmd.Flags().GetString("gitleaks-ignore-path")
-	if err != nil {
-		logging.Fatal().Err(err).Msg("could not get .gitleaksignore path")
-	}
+	gitleaksIgnorePath := mustGetStringFlag(cmd, "gitleaks-ignore-path")
 
 	if fileExists(gitleaksIgnorePath) {
 		if err = detector.AddGitleaksIgnore(gitleaksIgnorePath); err != nil {
@@ -541,6 +520,14 @@ func mustGetIntFlag(cmd *cobra.Command, name string) int {
 
 func mustGetStringFlag(cmd *cobra.Command, name string) string {
 	value, err := cmd.Flags().GetString(name)
+	if err != nil {
+		logging.Fatal().Err(err).Msgf("could not get flag: %s", name)
+	}
+	return value
+}
+
+func mustGetUintFlag(cmd *cobra.Command, name string) uint {
+	value, err := cmd.Flags().GetUint(name)
 	if err != nil {
 		logging.Fatal().Err(err).Msgf("could not get flag: %s", name)
 	}

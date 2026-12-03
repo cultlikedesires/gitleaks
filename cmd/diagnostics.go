@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	_ "net/http/pprof"
 	"os"
@@ -146,17 +147,36 @@ func (dm *DiagnosticsManager) StartHttpHandler() error {
 	return nil
 }
 
-// StartCPUProfile starts CPU profiling
-func (dm *DiagnosticsManager) StartCPUProfile() error {
-	cpuProfilePath := filepath.Join(dm.OutputDir, "cpu.pprof")
-	f, err := os.Create(cpuProfilePath)
+// startProfile creates |fileName| in the output directory and hands it to
+// |start|, e.g. pprof.StartCPUProfile. |kind| is used for error messages.
+func (dm *DiagnosticsManager) startProfile(kind string, fileName string, start func(w io.Writer) error) (*os.File, error) {
+	path := filepath.Join(dm.OutputDir, fileName)
+	f, err := os.Create(path)
 	if err != nil {
-		return fmt.Errorf("could not create CPU profile at %s: %w", cpuProfilePath, err)
+		return nil, fmt.Errorf("could not create %s profile at %s: %w", kind, path, err)
 	}
 
-	if err := pprof.StartCPUProfile(f); err != nil {
+	if err := start(f); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("could not start CPU profile: %w", err)
+		return nil, fmt.Errorf("could not start %s profile: %w", kind, err)
+	}
+	return f, nil
+}
+
+// stopProfile calls |stop|, e.g. pprof.StopCPUProfile, and closes |f|.
+func stopProfile(kind string, f *os.File, stop func()) {
+	stop()
+	if err := f.Close(); err != nil {
+		logging.Error().Err(err).Msgf("Error closing %s profile file", kind)
+	}
+	logging.Info().Msgf("%s profile written to: %s", kind, f.Name())
+}
+
+// StartCPUProfile starts CPU profiling
+func (dm *DiagnosticsManager) StartCPUProfile() error {
+	f, err := dm.startProfile("CPU", "cpu.pprof", pprof.StartCPUProfile)
+	if err != nil {
+		return err
 	}
 
 	dm.cpuProfile = f
@@ -166,11 +186,7 @@ func (dm *DiagnosticsManager) StartCPUProfile() error {
 // StopCPUProfile stops CPU profiling
 func (dm *DiagnosticsManager) StopCPUProfile() {
 	if dm.cpuProfile != nil {
-		pprof.StopCPUProfile()
-		if err := dm.cpuProfile.Close(); err != nil {
-			logging.Error().Err(err).Msg("Error closing CPU profile file")
-		}
-		logging.Info().Msgf("CPU profile written to: %s", dm.cpuProfile.Name())
+		stopProfile("CPU", dm.cpuProfile, pprof.StopCPUProfile)
 		dm.cpuProfile = nil
 	}
 }
@@ -211,15 +227,9 @@ func (dm *DiagnosticsManager) WriteMemoryProfile() {
 
 // StartTraceProfile starts execution tracing
 func (dm *DiagnosticsManager) StartTraceProfile() error {
-	traceProfilePath := filepath.Join(dm.OutputDir, "trace.out")
-	f, err := os.Create(traceProfilePath)
+	f, err := dm.startProfile("trace", "trace.out", trace.Start)
 	if err != nil {
-		return fmt.Errorf("could not create trace profile at %s: %w", traceProfilePath, err)
-	}
-
-	if err := trace.Start(f); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("could not start trace profile: %w", err)
+		return err
 	}
 
 	dm.traceProfile = f
@@ -229,11 +239,7 @@ func (dm *DiagnosticsManager) StartTraceProfile() error {
 // StopTraceProfile stops execution tracing
 func (dm *DiagnosticsManager) StopTraceProfile() {
 	if dm.traceProfile != nil {
-		trace.Stop()
-		if err := dm.traceProfile.Close(); err != nil {
-			logging.Error().Err(err).Msg("Error closing trace profile file")
-		}
-		logging.Info().Msgf("Trace profile written to: %s", dm.traceProfile.Name())
+		stopProfile("trace", dm.traceProfile, trace.Stop)
 		dm.traceProfile = nil
 	}
 }

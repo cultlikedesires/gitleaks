@@ -19,15 +19,11 @@
 package cmd
 
 import (
-	"os"
 	"time"
 
 	"github.com/spf13/cobra"
 
-	"github.com/zricethezav/gitleaks/v8/cmd/scm"
-	"github.com/zricethezav/gitleaks/v8/logging"
 	"github.com/zricethezav/gitleaks/v8/report"
-	"github.com/zricethezav/gitleaks/v8/sources"
 )
 
 func init() {
@@ -72,64 +68,14 @@ func runDetect(cmd *cobra.Command, args []string) {
 		err      error
 		findings []report.Finding
 	)
-	if noGit {
-		findings, err = detector.DetectSource(
-			cmd.Context(), &sources.Files{
-				Config:          &cfg,
-				FollowSymlinks:  detector.FollowSymlinks,
-				MaxFileSize:     detector.MaxTargetMegaBytes * 1_000_000,
-				Path:            sourcePath,
-				Sema:            detector.Sema,
-				MaxArchiveDepth: detector.MaxArchiveDepth,
-			},
-		)
-
-		if err != nil {
-			// don't exit on error, just log it
-			logging.Error().Err(err).Msg("failed to scan directory")
-		}
-	} else if fromPipe {
-		findings, err = detector.DetectSource(
-			cmd.Context(), &sources.File{
-				Content:         os.Stdin,
-				MaxArchiveDepth: detector.MaxArchiveDepth,
-			},
-		)
-
-		if err != nil {
-			// log fatal to exit, no need to continue since a report
-			// will not be generated when scanning from a pipe...for now
-			logging.Fatal().Err(err).Msg("failed scan input from stdin")
-		}
-	} else {
-		var (
-			gitCmd      *sources.GitCmd
-			scmPlatform scm.Platform
-		)
-
-		logOpts := mustGetStringFlag(cmd, "log-opts")
-		if gitCmd, err = sources.NewGitLogCmdContext(cmd.Context(), sourcePath, logOpts); err != nil {
-			logging.Fatal().Err(err).Msg("could not create Git cmd")
-		}
-
-		if scmPlatform, err = scm.PlatformFromString(mustGetStringFlag(cmd, "platform")); err != nil {
-			logging.Fatal().Err(err).Send()
-		}
-
-		findings, err = detector.DetectSource(
-			cmd.Context(), &sources.Git{
-				Cmd:             gitCmd,
-				Config:          &detector.Config,
-				Remote:          sources.NewRemoteInfoContext(cmd.Context(), scmPlatform, sourcePath),
-				Sema:            detector.Sema,
-				MaxArchiveDepth: detector.MaxArchiveDepth,
-			},
-		)
-
-		if err != nil {
-			// don't exit on error, just log it
-			logging.Error().Err(err).Msg("failed to scan Git repository")
-		}
+	switch {
+	case noGit:
+		findings, err = scanDirectory(cmd, detector, &cfg, sourcePath)
+	case fromPipe:
+		findings = scanStdin(cmd, detector)
+	default:
+		gitCmd, scmPlatform := newGitLogCmd(cmd, sourcePath)
+		findings, err = scanGit(cmd, detector, gitCmd, scmPlatform, sourcePath)
 	}
 
 	findingSummaryAndExit(detector, findings, exitCode, start, err)

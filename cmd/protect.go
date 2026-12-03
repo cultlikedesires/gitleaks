@@ -5,11 +5,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/zricethezav/gitleaks/v8/cmd/scm"
 	"github.com/zricethezav/gitleaks/v8/detect"
 	"github.com/zricethezav/gitleaks/v8/logging"
 	"github.com/zricethezav/gitleaks/v8/report"
-	"github.com/zricethezav/gitleaks/v8/sources"
 )
 
 func init() {
@@ -48,15 +46,10 @@ func runProtect(cmd *cobra.Command, args []string) {
 	var (
 		findings []report.Finding
 		err      error
-
-		gitCmd *sources.GitCmd
-		remote *detect.RemoteInfo
 	)
 
-	if gitCmd, err = sources.NewGitDiffCmdContext(cmd.Context(), source, staged); err != nil {
-		logging.Fatal().Err(err).Msg("could not create Git diff cmd")
-	}
-	remote = &detect.RemoteInfo{Platform: scm.NoPlatform}
+	gitCmd, scmPlatform := newGitDiffCmd(cmd, source, staged)
+	remote := &detect.RemoteInfo{Platform: scmPlatform}
 
 	if findings, err = detector.DetectGit(gitCmd, remote); err != nil {
 		// don't exit on error, just log it

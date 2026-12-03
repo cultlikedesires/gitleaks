@@ -4,9 +4,6 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-
-	"github.com/zricethezav/gitleaks/v8/logging"
-	"github.com/zricethezav/gitleaks/v8/sources"
 )
 
 func init() {
@@ -22,53 +19,26 @@ var directoryCmd = &cobra.Command{
 }
 
 func runDirectory(cmd *cobra.Command, args []string) {
-	// grab source
-	source := "."
-	if len(args) == 1 {
-		source = args[0]
-		if source == "" {
-			source = "."
-		}
-	}
-
-	initConfig(source)
-	initDiagnostics()
-	var err error
-
-	// setup config (aka, the thing that defines rules)
-	cfg := Config(cmd)
-
 	// start timer
 	start := time.Now()
 
+	// grab source
+	source := sourceFromArgs(args)
+
+	// setup config (aka, the thing that defines rules)
+	initConfig(source)
+	initDiagnostics()
+
+	cfg := Config(cmd)
+
+	// create detector
 	detector := Detector(cmd, cfg, source)
 
-	// set follow symlinks flag
-	if detector.FollowSymlinks, err = cmd.Flags().GetBool("follow-symlinks"); err != nil {
-		logging.Fatal().Err(err).Send()
-	}
+	// parse flags
+	detector.FollowSymlinks = mustGetBoolFlag(cmd, "follow-symlinks")
+	exitCode := mustGetIntFlag(cmd, "exit-code")
 
-	// set exit code
-	exitCode, err := cmd.Flags().GetInt("exit-code")
-	if err != nil {
-		logging.Fatal().Err(err).Msg("could not get exit code")
-	}
-
-	findings, err := detector.DetectSource(
-		cmd.Context(),
-		&sources.Files{
-			Config:          &cfg,
-			FollowSymlinks:  detector.FollowSymlinks,
-			MaxFileSize:     detector.MaxTargetMegaBytes * 1_000_000,
-			Path:            source,
-			Sema:            detector.Sema,
-			MaxArchiveDepth: detector.MaxArchiveDepth,
-		},
-	)
-
-	if err != nil {
-		logging.Error().Err(err).Msg("failed scan directory")
-	}
+	findings, err := scanDirectory(cmd, detector, &cfg, source)
 
 	findingSummaryAndExit(detector, findings, exitCode, start, err)
 }
