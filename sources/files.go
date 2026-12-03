@@ -110,7 +110,12 @@ func (s *Files) scanTargets(ctx context.Context, yield func(ScanTarget, error) e
 				logger.Error().Err(err).Msg("skipping symlink: could not evaluate")
 				return nil
 			}
-			if realPathFileInfo, _ := os.Stat(realPath); realPathFileInfo.IsDir() {
+			realPathFileInfo, err := os.Stat(realPath)
+			if err != nil {
+				logger.Error().Err(err).Str("target", realPath).Msg("skipping symlink: could not get target info")
+				return nil
+			}
+			if realPathFileInfo.IsDir() {
 				logger.Debug().Str("target", realPath).Msgf("skipping symlink: target is directory")
 				return nil
 			}
@@ -156,6 +161,8 @@ func (s *Files) Fragments(ctx context.Context, yield FragmentsFunc) error {
 				if err != nil {
 					if os.IsPermission(err) {
 						logger.Warn().Msg("skipping file: permission denied")
+					} else {
+						logger.Error().Err(err).Msg("skipping file: could not open")
 					}
 					wg.Done()
 					return nil
@@ -172,7 +179,9 @@ func (s *Files) Fragments(ctx context.Context, yield FragmentsFunc) error {
 
 				err = file.Fragments(ctx, yield)
 				// Avoiding a defer in a hot loop
-				_ = f.Close()
+				if closeErr := f.Close(); closeErr != nil {
+					logger.Debug().Err(closeErr).Msg("could not close file")
+				}
 				wg.Done()
 				return err
 			})

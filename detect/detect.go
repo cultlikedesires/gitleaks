@@ -189,6 +189,9 @@ func (d *Detector) AddGitleaksIgnore(gitleaksIgnorePath string) error {
 		}
 		d.gitleaksIgnore[strings.Join(s, ":")] = struct{}{}
 	}
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("could not read %s: %w", gitleaksIgnorePath, err)
+	}
 	return nil
 }
 

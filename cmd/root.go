@@ -241,7 +241,7 @@ func Config(cmd *cobra.Command) config.Config {
 	if err != nil {
 		logging.Fatal().Err(err).Msg("Failed to load config")
 	}
-	cfg.Path, _ = cmd.Flags().GetString("config")
+	cfg.Path = mustGetStringFlag(cmd, "config")
 
 	return cfg
 }
@@ -321,7 +321,7 @@ func Detector(cmd *cobra.Command, cfg config.Config, source string) *detect.Dete
 	}
 
 	// ignore findings from the baseline (an existing report in json format generated earlier)
-	baselinePath, _ := cmd.Flags().GetString("baseline-path")
+	baselinePath := mustGetStringFlag(cmd, "baseline-path")
 	if baselinePath != "" {
 		err = detector.AddBaseline(baselinePath, source)
 		if err != nil {
@@ -330,7 +330,7 @@ func Detector(cmd *cobra.Command, cfg config.Config, source string) *detect.Dete
 	}
 
 	// If set, only apply rules that are defined in the flag
-	rules, _ := cmd.Flags().GetStringSlice("enable-rule")
+	rules := mustGetStringSliceFlag(cmd, "enable-rule")
 	if len(rules) > 0 {
 		logging.Info().Msg("Overriding enabled rules: " + strings.Join(rules, ", "))
 		ruleOverride := make(map[string]config.Rule)
@@ -349,11 +349,15 @@ func Detector(cmd *cobra.Command, cfg config.Config, source string) *detect.Dete
 	if reportPath != "" {
 		if reportPath != report.StdoutReportPath {
 			// Ensure the path is writable.
-			if f, err := os.Create(reportPath); err != nil {
+			f, err := os.Create(reportPath)
+			if err != nil {
 				logging.Fatal().Err(err).Msgf("Report path is not writable: %s", reportPath)
-			} else {
-				_ = f.Close()
-				_ = os.Remove(reportPath)
+			}
+			if err := f.Close(); err != nil {
+				logging.Fatal().Err(err).Msgf("Report path is not writable: %s", reportPath)
+			}
+			if err := os.Remove(reportPath); err != nil {
+				logging.Warn().Err(err).Msgf("Could not remove report path check file: %s", reportPath)
 			}
 		}
 
@@ -474,14 +478,22 @@ func findingSummaryAndExit(detector *detect.Detector, findings []report.Finding,
 			if file, reportErr = os.Create(detector.ReportPath); reportErr != nil {
 				goto ReportEnd
 			}
-			defer func() {
-				_ = file.Close()
-			}()
 		}
 
 		// Write to the file.
 		if reportErr = detector.Reporter.Write(file, findings); reportErr != nil {
+			if file != os.Stdout {
+				_ = file.Close()
+			}
 			goto ReportEnd
+		}
+
+		// Closing the file can surface deferred write errors, which would
+		// otherwise leave a truncated report behind without any warning.
+		if file != os.Stdout {
+			if reportErr = file.Close(); reportErr != nil {
+				goto ReportEnd
+			}
 		}
 
 	ReportEnd:
@@ -541,6 +553,14 @@ func mustGetIntFlag(cmd *cobra.Command, name string) int {
 
 func mustGetStringFlag(cmd *cobra.Command, name string) string {
 	value, err := cmd.Flags().GetString(name)
+	if err != nil {
+		logging.Fatal().Err(err).Msgf("could not get flag: %s", name)
+	}
+	return value
+}
+
+func mustGetStringSliceFlag(cmd *cobra.Command, name string) []string {
+	value, err := cmd.Flags().GetStringSlice(name)
 	if err != nil {
 		logging.Fatal().Err(err).Msgf("could not get flag: %s", name)
 	}
