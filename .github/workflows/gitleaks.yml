@@ -2,6 +2,10 @@ name: gitleaks
 on:
   push:
   workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   scan:
     name: gitleaks

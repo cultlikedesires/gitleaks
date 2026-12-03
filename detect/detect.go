@@ -509,7 +509,7 @@ func (d *Detector) detectRule(fragment Fragment, currentRaw string, r config.Rul
 		}
 		if !d.IgnoreGitleaksAllow && strings.Contains(finding.Line, gitleaksAllowSignature) {
 			logger.Trace().
-				Str("finding", finding.Secret).
+				Str("finding", report.RedactSecret(finding.Secret, d.Redact)).
 				Msg("skipping finding: 'gitleaks:allow' signature")
 			continue
 		}
@@ -546,7 +546,7 @@ func (d *Detector) detectRule(fragment Fragment, currentRaw string, r config.Rul
 			// entropy is too low, skip this finding
 			if entropy <= r.Entropy {
 				logger.Trace().
-					Str("finding", finding.Secret).
+					Str("finding", report.RedactSecret(finding.Secret, d.Redact)).
 					Float32("entropy", finding.Entropy).
 					Msg("skipping finding: low entropy")
 				continue
@@ -554,13 +554,13 @@ func (d *Detector) detectRule(fragment Fragment, currentRaw string, r config.Rul
 		}
 
 		// check if the result matches any of the global allowlists.
-		if isAllowed, event := checkFindingAllowed(logger, finding, fragment, currentLine, d.Config.Allowlists); isAllowed {
+		if isAllowed, event := checkFindingAllowed(logger, finding, fragment, currentLine, d.Config.Allowlists, d.Redact); isAllowed {
 			event.Msg("skipping finding: global allowlist")
 			continue
 		}
 
 		// check if the result matches any of the rule allowlists.
-		if isAllowed, event := checkFindingAllowed(logger, finding, fragment, currentLine, r.Allowlists); isAllowed {
+		if isAllowed, event := checkFindingAllowed(logger, finding, fragment, currentLine, r.Allowlists, d.Redact); isAllowed {
 			event.Msg("skipping finding: rule allowlist")
 			continue
 		}
@@ -717,7 +717,7 @@ func (d *Detector) AddFinding(finding report.Finding) {
 	}
 
 	// check if we should ignore this finding
-	logger := logging.With().Str("finding", finding.Secret).Logger()
+	logger := logging.With().Str("finding", report.RedactSecret(finding.Secret, d.Redact)).Logger()
 	if _, ok := d.gitleaksIgnore[globalFingerprint]; ok {
 		logger.Debug().
 			Str("fingerprint", globalFingerprint).
@@ -826,6 +826,7 @@ func checkFindingAllowed(
 	fragment Fragment,
 	currentLine string,
 	allowlists []*config.Allowlist,
+	redact uint,
 ) (bool, *zerolog.Event) {
 	for _, a := range allowlists {
 		allowlistTarget := finding.Secret
@@ -870,7 +871,7 @@ func checkFindingAllowed(
 
 		if isAllowed {
 			event := logger.Trace().
-				Str("finding", finding.Secret).
+				Str("finding", report.RedactSecret(finding.Secret, redact)).
 				Str("condition", a.MatchCondition.String())
 			if commitAllowed {
 				event.Str("allowed-commit", commit)

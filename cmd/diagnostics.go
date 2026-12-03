@@ -4,16 +4,21 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	_ "net/http/pprof"
+	nethttppprof "net/http/pprof"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/pprof"
 	"runtime/trace"
 	"strings"
+	"time"
 
 	"github.com/zricethezav/gitleaks/v8/logging"
 )
+
+// diagnosticsFileMode restricts profiles to the owner because they contain a
+// snapshot of the process' memory and file paths.
+const diagnosticsFileMode = 0600
 
 // DiagnosticsManager manages various types of diagnostics
 type DiagnosticsManager struct {
@@ -138,8 +143,26 @@ func (dm *DiagnosticsManager) StartHttpHandler() error {
 		return errors.New("other diagnostics modes should not be enabled when http mode is enabled")
 	}
 
+	// Register the profiling handlers on a dedicated mux, rather than
+	// http.DefaultServeMux, so that importing this package never exposes them
+	// on another server.
+	mux := http.NewServeMux()
+	mux.HandleFunc("/debug/pprof/", nethttppprof.Index)
+	mux.HandleFunc("/debug/pprof/cmdline", nethttppprof.Cmdline)
+	mux.HandleFunc("/debug/pprof/profile", nethttppprof.Profile)
+	mux.HandleFunc("/debug/pprof/symbol", nethttppprof.Symbol)
+	mux.HandleFunc("/debug/pprof/trace", nethttppprof.Trace)
+
+	server := &http.Server{
+		Addr:              "localhost:6060",
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
 	go func() {
-		logging.Error().Err(http.ListenAndServe("localhost:6060", nil)).Send()
+		logging.Error().Err(server.ListenAndServe()).Send()
 	}()
 
 	logging.Info().Str("url", "http://localhost:6060/debug/pprof/").Msg("Diagnostics server started")
@@ -149,7 +172,7 @@ func (dm *DiagnosticsManager) StartHttpHandler() error {
 // StartCPUProfile starts CPU profiling
 func (dm *DiagnosticsManager) StartCPUProfile() error {
 	cpuProfilePath := filepath.Join(dm.OutputDir, "cpu.pprof")
-	f, err := os.Create(cpuProfilePath)
+	f, err := os.OpenFile(cpuProfilePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, diagnosticsFileMode)
 	if err != nil {
 		return fmt.Errorf("could not create CPU profile at %s: %w", cpuProfilePath, err)
 	}
@@ -188,7 +211,7 @@ func (dm *DiagnosticsManager) WriteMemoryProfile() {
 		return
 	}
 
-	f, err := os.Create(dm.memProfile)
+	f, err := os.OpenFile(dm.memProfile, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, diagnosticsFileMode)
 	if err != nil {
 		logging.Error().Err(err).Msgf("Could not create memory profile at %s", dm.memProfile)
 		return
@@ -212,7 +235,7 @@ func (dm *DiagnosticsManager) WriteMemoryProfile() {
 // StartTraceProfile starts execution tracing
 func (dm *DiagnosticsManager) StartTraceProfile() error {
 	traceProfilePath := filepath.Join(dm.OutputDir, "trace.out")
-	f, err := os.Create(traceProfilePath)
+	f, err := os.OpenFile(traceProfilePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, diagnosticsFileMode)
 	if err != nil {
 		return fmt.Errorf("could not create trace profile at %s: %w", traceProfilePath, err)
 	}

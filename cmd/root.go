@@ -348,12 +348,17 @@ func Detector(cmd *cobra.Command, cfg config.Config, source string) *detect.Dete
 	reportPath := mustGetStringFlag(cmd, "report-path")
 	if reportPath != "" {
 		if reportPath != report.StdoutReportPath {
-			// Ensure the path is writable.
-			if f, err := os.Create(reportPath); err != nil {
+			// Ensure the path is writable without truncating or removing a
+			// pre-existing file.
+			_, statErr := os.Stat(reportPath)
+			f, err := os.OpenFile(reportPath, os.O_WRONLY|os.O_CREATE, reportFileMode)
+			if err != nil {
 				logging.Fatal().Err(err).Msgf("Report path is not writable: %s", reportPath)
 			} else {
 				_ = f.Close()
-				_ = os.Remove(reportPath)
+				if os.IsNotExist(statErr) {
+					_ = os.Remove(reportPath)
+				}
 			}
 		}
 
@@ -406,6 +411,15 @@ func Detector(cmd *cobra.Command, cfg config.Config, source string) *detect.Dete
 	}
 
 	return detector
+}
+
+// reportFileMode restricts reports to the owner because they can contain
+// plaintext secrets.
+const reportFileMode = 0600
+
+// openReportFile creates or truncates the report at path.
+func openReportFile(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, reportFileMode)
 }
 
 func bytesConvert(bytes uint64) string {
@@ -471,7 +485,7 @@ func findingSummaryAndExit(detector *detect.Detector, findings []report.Finding,
 			file = os.Stdout
 		} else {
 			// Open the file.
-			if file, reportErr = os.Create(detector.ReportPath); reportErr != nil {
+			if file, reportErr = openReportFile(detector.ReportPath); reportErr != nil {
 				goto ReportEnd
 			}
 			defer func() {

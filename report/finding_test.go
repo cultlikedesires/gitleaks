@@ -63,6 +63,24 @@ func TestMask(t *testing.T) {
 	}
 }
 
+func TestRedactSecret(t *testing.T) {
+	tests := map[string]struct {
+		secret  string
+		percent uint
+		expect  string
+	}{
+		"no redaction":    {secret: "secret", percent: 0, expect: "secret"},
+		"partial":         {secret: "secret", percent: 75, expect: "se..."},
+		"full":            {secret: "secret", percent: 100, expect: "REDACTED"},
+		"invalid percent": {secret: "secret", percent: 1000, expect: "REDACTED"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, test.expect, RedactSecret(test.secret, test.percent))
+		})
+	}
+}
+
 func TestMaskSecret(t *testing.T) {
 
 	tests := map[string]struct {

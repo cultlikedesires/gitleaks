@@ -76,13 +76,22 @@ func (f *Finding) AddRequiredFindings(afs []*RequiredFinding) {
 
 // Redact removes sensitive information from a finding.
 func (f *Finding) Redact(percent uint) {
-	secret := maskSecret(f.Secret, percent)
-	if percent >= 100 {
-		secret = "REDACTED"
-	}
+	secret := RedactSecret(f.Secret, percent)
 	f.Line = strings.ReplaceAll(f.Line, f.Secret, secret)
 	f.Match = strings.ReplaceAll(f.Match, f.Secret, secret)
 	f.Secret = secret
+}
+
+// RedactSecret masks secret according to percent. A percent of 0 returns the
+// secret unchanged.
+func RedactSecret(secret string, percent uint) string {
+	if percent == 0 {
+		return secret
+	}
+	if percent >= 100 {
+		return "REDACTED"
+	}
+	return maskSecret(secret, percent)
 }
 
 func maskSecret(secret string, percent uint) string {
